@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Player } from './api/types'
+import { GameScreen } from './game/GameScreen'
 import { JoinGame } from './JoinGame'
 import { Lobby } from './Lobby'
 
@@ -34,18 +35,7 @@ function App() {
           onCancel={toLobby}
         />
       )}
-      {screen.name === 'game' && (
-        // A stand-in until step 3 builds the game screen.
-        <section>
-          <h2>Game {screen.gameId.slice(0, 8)}</h2>
-          <p>
-            Playing as <strong>{screen.player.name}</strong>. The card and live game come next.
-          </p>
-          <button type="button" onClick={toLobby}>
-            Back to lobby
-          </button>
-        </section>
-      )}
+      {screen.name === 'game' && <GameScreen gameId={screen.gameId} player={screen.player} onLeave={toLobby} />}
     </main>
   )
 }

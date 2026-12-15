@@ -14,3 +14,24 @@ main {
   margin: 0 auto;
   padding: 1rem;
 }
+
+.error {
+  color: #c62828;
+}
+
+.games {
+  list-style: none;
+  padding: 0;
+}
+
+.games li {
+  display: grid;
+  grid-template-columns: 6rem 1fr 6rem 5rem;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0;
+}
+
+.game-id {
+  font-family: ui-monospace, monospace;
+}

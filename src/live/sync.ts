@@ -57,7 +57,16 @@ export interface SyncState {
    */
   snapshotRequest: number
   connection: Connection
+  /**
+   * The events applied so far, oldest first, for the event feed: each event once, in sequence
+   * order. Starts at the first event after the first game view; earlier history is only in the
+   * view itself.
+   */
+  log: GameEvent[]
 }
+
+/** How many events the log keeps. */
+export const LOG_LIMIT = 100
 
 export const initialSyncState: SyncState = {
   game: null,
@@ -65,6 +74,7 @@ export const initialSyncState: SyncState = {
   held: [],
   snapshotRequest: 0,
   connection: 'connecting',
+  log: [],
 }
 
 /** Everything that can happen, as plain objects. */
@@ -102,7 +112,7 @@ export function syncReducer(state: SyncState, action: SyncAction): SyncState {
         return state // already included, or a duplicate. Returning the same object: no redraw.
       }
       if (event.sequence === state.game.sequence + 1) {
-        return { ...state, game: applyEvent(state.game, event) }
+        return { ...state, game: applyEvent(state.game, event), log: appendLog(state.log, [event]) }
       }
       // A gap: some event never arrived. Hold this one and ask for a fresh view.
       return { ...state, waiting: true, held: [event], snapshotRequest: state.snapshotRequest + 1 }
@@ -119,14 +129,27 @@ function catchUp(state: SyncState, view: Game): SyncState {
   let game = state.game !== null && state.game.sequence > view.sequence ? state.game : view
 
   const held = [...state.held].sort((a, b) => a.sequence - b.sequence)
+  const applied: GameEvent[] = []
   for (let i = 0; i < held.length; i++) {
     const event = held[i]
     if (event.sequence <= game.sequence) continue // already in the view
     if (event.sequence !== game.sequence + 1) {
       // Still a gap after this view: keep holding from here and ask again.
-      return { ...state, game, waiting: true, held: held.slice(i), snapshotRequest: state.snapshotRequest + 1 }
+      return {
+        ...state,
+        game,
+        waiting: true,
+        held: held.slice(i),
+        snapshotRequest: state.snapshotRequest + 1,
+        log: appendLog(state.log, applied),
+      }
     }
     game = applyEvent(game, event)
+    applied.push(event)
   }
-  return { ...state, game, waiting: false, held: [] }
+  return { ...state, game, waiting: false, held: [], log: appendLog(state.log, applied) }
+}
+
+function appendLog(log: GameEvent[], events: GameEvent[]): GameEvent[] {
+  return events.length === 0 ? log : [...log, ...events].slice(-LOG_LIMIT)
 }

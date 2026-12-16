@@ -92,6 +92,8 @@ export function useLiveGame(gameId: string) {
   return {
     game: state.game,
     connection: state.connection,
+    /** Events applied since the screen opened, oldest first, for the event feed. */
+    log: state.log,
     error,
     /** Use a game view from elsewhere, such as the Start response. */
     applySnapshot: (game: Game) => dispatch({ type: 'snapshot', game }),

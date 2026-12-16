@@ -1,10 +1,14 @@
 import { useState } from 'react'
-import { messageOf, startGame } from '../api/client'
-import type { Game, Player } from '../api/types'
+import { claimBingo, messageOf, startGame } from '../api/client'
+import type { ClaimResponse, Game, Player } from '../api/types'
 import type { Connection } from '../live/sync'
 import { useLiveGame } from '../live/useLiveGame'
+import { savedMarks, saveMarks } from '../session'
+import { lineSquares } from './bingo'
 import { CalledNumbers } from './CalledNumbers'
 import { Card } from './Card'
+import { Countdown } from './Countdown'
+import { EventFeed } from './EventFeed'
 import { PlayerList } from './PlayerList'
 
 interface GameScreenProps {
@@ -18,10 +22,26 @@ interface GameScreenProps {
 // "presentational" components. Each event changes `game`, React redraws this component, and the
 // new values flow down; the children never know where the data came from.
 export function GameScreen({ gameId, player, onLeave }: GameScreenProps) {
-  const { game, connection, error: liveError, applySnapshot } = useLiveGame(gameId)
-  const [startError, setStartError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const error = startError ?? liveError
+  const { game, connection, log, error: liveError, applySnapshot } = useLiveGame(gameId)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false) // a Start or Bingo request is under way
+  const [claimMessage, setClaimMessage] = useState<string | null>(null)
+  // A function passed to useState runs once, for the first value: read localStorage when the
+  // screen opens, not on every redraw.
+  const [marked, setMarked] = useState(() => savedMarks(gameId))
+  const error = actionError ?? liveError
+
+  function toggleMark(n: number) {
+    // Build a new Set rather than changing the current one: React sees a different object and
+    // redraws. Saving happens here, in the event handler, not inside setMarked: React may call
+    // the function given to a setter twice (StrictMode does, to catch exactly this), and side
+    // effects belong in handlers and effects.
+    const next = new Set(marked)
+    if (next.has(n)) next.delete(n)
+    else next.add(n)
+    setMarked(next)
+    saveMarks(gameId, next)
+  }
 
   async function handleStart() {
     setBusy(true)
@@ -29,62 +49,156 @@ export function GameScreen({ gameId, player, onLeave }: GameScreenProps) {
       // The response is the game, now IN_PROGRESS. The GameStarted event will say the same;
       // whichever arrives second changes nothing.
       applySnapshot(await startGame(gameId))
-      setStartError(null)
+      setActionError(null)
     } catch (e) {
-      setStartError(messageOf(e)) // for example, someone else started it first (409)
+      setActionError(messageOf(e)) // for example, someone else started it first (409)
     } finally {
       setBusy(false)
     }
   }
 
+  async function handleClaim() {
+    setBusy(true)
+    try {
+      // The server checks the claim against its own called numbers, not our marks. The events
+      // that follow (ClaimRejected or GameWon) update the feed, strikes, and status.
+      setClaimMessage(claimText(await claimBingo(gameId, player.playerId)))
+      setActionError(null)
+    } catch (e) {
+      setActionError(messageOf(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (game === null) {
+    return (
+      <section>
+        <GameTitle gameId={gameId} connection={connection} onLeave={onLeave} />
+        {error && <p className="error">{error}</p>}
+        <p>Loading…</p>
+      </section>
+    )
+  }
+
+  // Derived from the game and the event log on every render, never stored separately.
+  const you = player.name
+  const called = new Set(game.calledNumbers)
+  const disqualified = game.disqualified.includes(you)
+  // Strikes: the latest rejected claim of ours since the screen opened, else what the server
+  // said when we joined or rejoined.
+  const lastStrike = log.findLast((e) => e.type === 'ClaimRejected' && e.name === you)
+  const strikes = lastStrike?.type === 'ClaimRejected' ? lastStrike.strikes : player.strikes
+  const strikesLeft = lastStrike?.type === 'ClaimRejected' ? lastStrike.strikesLeft : null
+  // If we won and saw it happen, light up the winning lines on our card.
+  const won = log.findLast((e) => e.type === 'GameWon')
+  const winning = new Set(
+    won?.type === 'GameWon' && won.winner === you
+      ? won.lines.flatMap(lineSquares).map(([r, c]) => `${r}-${c}`)
+      : [],
+  )
+
   return (
     <section>
-      <div className="game-title">
-        <h2>Game {gameId.slice(0, 8)}</h2>
-        <ConnectionBadge connection={connection} />
-        <button type="button" onClick={onLeave}>
-          Back to lobby
-        </button>
-      </div>
+      <GameTitle gameId={gameId} connection={connection} onLeave={onLeave} />
       {error && <p className="error">{error}</p>}
 
-      {game === null ? (
-        <p>Loading…</p>
-      ) : (
-        <>
-          <p className="status">
-            <Status game={game} />{' '}
-            {game.status === 'WAITING_FOR_PLAYERS' && (
-              <button type="button" onClick={handleStart} disabled={busy}>
-                Start game
-              </button>
-            )}
-          </p>
+      <div className={game.status === 'FINISHED' ? 'status finished' : 'status'}>
+        <Status game={game} you={you} />
+        {game.status === 'WAITING_FOR_PLAYERS' && (
+          <button type="button" onClick={handleStart} disabled={busy}>
+            Start game
+          </button>
+        )}
+      </div>
 
-          <div className="game-layout">
-            <Card card={player.card} />
-            <CalledNumbers calledNumbers={game.calledNumbers} />
-          </div>
-          <PlayerList players={game.players} disqualified={game.disqualified} you={player.name} winner={game.winner} />
-        </>
-      )}
+      <div className="game-layout">
+        <div>
+          <Card
+            card={player.card}
+            called={called}
+            marked={marked}
+            winning={winning}
+            onToggle={game.status === 'IN_PROGRESS' ? toggleMark : undefined}
+          />
+          {game.status === 'IN_PROGRESS' && (
+            <div className="claim">
+              <button type="button" className="bingo-button" onClick={handleClaim} disabled={busy || disqualified}>
+                BINGO!
+              </button>
+              {disqualified ? (
+                <p>You are disqualified. You can keep watching, but not claim.</p>
+              ) : (
+                strikes > 0 && (
+                  <p className="strikes">
+                    Strikes: {strikes}
+                    {strikesLeft !== null && ` (${strikesLeft} left)`}
+                  </p>
+                )
+              )}
+              {claimMessage && !disqualified && <p className="claim-message">{claimMessage}</p>}
+            </div>
+          )}
+        </div>
+        <CalledNumbers calledNumbers={game.calledNumbers} />
+      </div>
+
+      <div className="game-layout">
+        <PlayerList players={game.players} disqualified={game.disqualified} you={you} winner={game.winner} />
+        <EventFeed log={log} you={you} />
+      </div>
     </section>
   )
 }
 
+/** What to tell the player about their own claim. */
+function claimText(response: ClaimResponse): string {
+  switch (response.result) {
+    case 'WON':
+      return 'BINGO! You won!'
+    case 'NO_BINGO':
+      return response.strikesLeft === 0
+        ? 'No Bingo. That was your last strike: you are disqualified.'
+        : `No Bingo yet! That is a strike; ${response.strikesLeft} left.`
+    case 'DISQUALIFIED':
+      return 'You are disqualified and cannot claim.'
+    case 'GAME_NOT_IN_PROGRESS':
+      return 'The game is not in progress.'
+  }
+}
+
+function GameTitle({ gameId, connection, onLeave }: { gameId: string; connection: Connection; onLeave: () => void }) {
+  return (
+    <div className="game-title">
+      <h2>Game {gameId.slice(0, 8)}</h2>
+      <ConnectionBadge connection={connection} />
+      <button type="button" onClick={onLeave}>
+        Back to lobby
+      </button>
+    </div>
+  )
+}
+
 // A component can be this small. Keeping it separate keeps the status rules out of the layout.
-function Status({ game }: { game: Game }) {
+function Status({ game, you }: { game: Game; you: string }) {
   switch (game.status) {
     case 'WAITING_FOR_PLAYERS':
-      return <>Waiting for players. Anyone can start the game.</>
+      return <p>Waiting for players. Anyone can start the game.</p>
     case 'IN_PROGRESS':
-      return game.lastChanceUntil ? <>All numbers called: last chance to claim!</> : <>In progress.</>
+      return game.lastChanceUntil ? (
+        <p>
+          All 75 numbers called. Last chance to claim: <Countdown until={game.lastChanceUntil} />
+        </p>
+      ) : (
+        <p>In progress. Mark your numbers as they are called.</p>
+      )
     case 'FINISHED':
-      if (game.winner === null) return <>Game over: everyone was disqualified.</>
+      if (game.winner === null) return <p>Game over: everyone was disqualified, so no one won.</p>
       return (
-        <>
-          Game over: <strong>{game.winner}</strong> won{game.winClaimed ? '' : ' (no one claimed, so the first card to complete a line won)'}.
-        </>
+        <p>
+          Game over: {game.winner === you ? <strong>you won! 🎉</strong> : <><strong>{game.winner}</strong> won.</>}
+          {!game.winClaimed && ' No one claimed in time, so the first card to complete a line won.'}
+        </p>
       )
   }
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { GameEvent } from '../api/events'
 import type { Game } from '../api/types'
-import { applyEvent, initialSyncState, syncReducer, type SyncAction, type SyncState } from './sync'
+import { LOG_LIMIT, applyEvent, initialSyncState, syncReducer, type SyncAction, type SyncState } from './sync'
 
 // --- Test data --------------------------------------------------------------------------------
 
@@ -189,6 +189,27 @@ describe('syncReducer', () => {
     expect(state.waiting).toBe(true)
     expect(state.game?.sequence).toBe(3)
     expect(state.held.map((e) => e.sequence)).toEqual([9])
+  })
+
+  it('logs each applied event once, in sequence order, and not those the view included', () => {
+    const state = run(
+      initialSyncState,
+      { type: 'connected' },
+      event(called(3, 30)), // included in the view below
+      event(called(5, 50)),
+      event(called(4, 40)),
+      { type: 'snapshot', game: game({ sequence: 3 }) },
+      event(called(5, 50)), // a duplicate
+      event(called(6, 60)),
+    )
+    expect(state.log.map((e) => e.sequence)).toEqual([4, 5, 6])
+  })
+
+  it('keeps only the most recent events in the log', () => {
+    let state = live(game({ sequence: 0 }))
+    for (let seq = 1; seq <= LOG_LIMIT + 5; seq++) state = syncReducer(state, event(called(seq, 1)))
+    expect(state.log).toHaveLength(LOG_LIMIT)
+    expect(state.log[0].sequence).toBe(6)
   })
 
   it('reports reconnecting only after having been live', () => {

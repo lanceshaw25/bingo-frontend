@@ -7,6 +7,9 @@ import type { ClaimResponse, Game, GameSummary, Player, Problem } from './types'
 // serves or builds the app. Only variables starting with VITE_ reach the browser code.
 export const BASE_URL: string = import.meta.env.VITE_BINGO_URL ?? 'http://localhost:8080'
 
+/** The STOMP-over-WebSocket endpoint on the same server: http://host:8080 becomes ws://host:8080/ws. */
+export const WS_URL = BASE_URL.replace(/^http/, 'ws') + '/ws'
+
 /**
  * A request the server answered with an error status. `message` is the problem's detail when
  * there is one, which is written to be shown to people.

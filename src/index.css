@@ -135,3 +135,22 @@ main {
   text-decoration: line-through;
   opacity: 0.6;
 }
+
+.connection {
+  margin-left: auto;
+  margin-right: 1rem;
+  font-size: 0.85rem;
+}
+
+.connection::before {
+  content: '● ';
+}
+
+.connection.live::before {
+  color: #43a047;
+}
+
+.connection.connecting::before,
+.connection.reconnecting::before {
+  color: #fb8c00;
+}

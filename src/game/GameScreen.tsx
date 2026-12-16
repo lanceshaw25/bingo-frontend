@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
-import { getGame, messageOf, startGame } from '../api/client'
+import { useState } from 'react'
+import { messageOf, startGame } from '../api/client'
 import type { Game, Player } from '../api/types'
+import type { Connection } from '../live/sync'
+import { useLiveGame } from '../live/useLiveGame'
 import { CalledNumbers } from './CalledNumbers'
 import { Card } from './Card'
 import { PlayerList } from './PlayerList'
@@ -11,47 +13,25 @@ interface GameScreenProps {
   onLeave: () => void
 }
 
-// The game screen. It owns the game's state and hands pieces of it to the components below
-// as props: a "container" over "presentational" components. When `game` changes, React
-// redraws this component and passes the new values down, so the children never fetch.
-//
-// For now the state comes only from the REST game view: once on arrival, after Start, and on
-// Refresh. Live events replace the Refresh button in the next step.
+// The game screen. It gets the game from useLiveGame, which keeps it up to date from live
+// events, and hands pieces of it to the components below as props: a "container" over
+// "presentational" components. Each event changes `game`, React redraws this component, and the
+// new values flow down; the children never know where the data came from.
 export function GameScreen({ gameId, player, onLeave }: GameScreenProps) {
-  const [game, setGame] = useState<Game | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const { game, connection, error: liveError, applySnapshot } = useLiveGame(gameId)
+  const [startError, setStartError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-
-  async function refresh() {
-    try {
-      setGame(await getGame(gameId))
-      setError(null)
-    } catch (e) {
-      setError(messageOf(e))
-    }
-  }
-
-  // [gameId] is the dependency list: React runs the effect when the screen first appears and
-  // again whenever gameId changes (it cannot here, but React wants every value the effect uses
-  // listed, so the effect never works with a stale one).
-  useEffect(() => {
-    let ignore = false
-    getGame(gameId).then(
-      (latest) => !ignore && setGame(latest),
-      (e) => !ignore && setError(messageOf(e)),
-    )
-    return () => {
-      ignore = true
-    }
-  }, [gameId])
+  const error = startError ?? liveError
 
   async function handleStart() {
     setBusy(true)
     try {
-      setGame(await startGame(gameId)) // the response is the game, now IN_PROGRESS
-      setError(null)
+      // The response is the game, now IN_PROGRESS. The GameStarted event will say the same;
+      // whichever arrives second changes nothing.
+      applySnapshot(await startGame(gameId))
+      setStartError(null)
     } catch (e) {
-      setError(messageOf(e)) // for example, someone else started it first (409)
+      setStartError(messageOf(e)) // for example, someone else started it first (409)
     } finally {
       setBusy(false)
     }
@@ -61,6 +41,7 @@ export function GameScreen({ gameId, player, onLeave }: GameScreenProps) {
     <section>
       <div className="game-title">
         <h2>Game {gameId.slice(0, 8)}</h2>
+        <ConnectionBadge connection={connection} />
         <button type="button" onClick={onLeave}>
           Back to lobby
         </button>
@@ -76,11 +57,6 @@ export function GameScreen({ gameId, player, onLeave }: GameScreenProps) {
             {game.status === 'WAITING_FOR_PLAYERS' && (
               <button type="button" onClick={handleStart} disabled={busy}>
                 Start game
-              </button>
-            )}{' '}
-            {game.status !== 'FINISHED' && (
-              <button type="button" onClick={refresh}>
-                Refresh
               </button>
             )}
           </p>
@@ -111,4 +87,14 @@ function Status({ game }: { game: Game }) {
         </>
       )
   }
+}
+
+const CONNECTION_LABELS: Record<Connection, string> = {
+  connecting: 'Connecting…',
+  live: 'Live',
+  reconnecting: 'Reconnecting…',
+}
+
+function ConnectionBadge({ connection }: { connection: Connection }) {
+  return <span className={`connection ${connection}`}>{CONNECTION_LABELS[connection]}</span>
 }

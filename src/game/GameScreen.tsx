@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { claimBingo, messageOf, startGame } from '../api/client'
 import type { ClaimResponse, Game, Player } from '../api/types'
 import type { Connection } from '../live/sync'
@@ -32,16 +32,21 @@ export function GameScreen({ gameId, player, onLeave }: GameScreenProps) {
   const error = actionError ?? liveError
 
   function toggleMark(n: number) {
-    // Build a new Set rather than changing the current one: React sees a different object and
-    // redraws. Saving happens here, in the event handler, not inside setMarked: React may call
-    // the function given to a setter twice (StrictMode does, to catch exactly this), and side
-    // effects belong in handlers and effects.
-    const next = new Set(marked)
-    if (next.has(n)) next.delete(n)
-    else next.add(n)
-    setMarked(next)
-    saveMarks(gameId, next)
+    // Pass the setter a function of the previous value, not a value computed from `marked`.
+    // `marked` is whatever it was when this component last drew; two taps before the next draw
+    // would both start from it, and the second would undo the first. React hands the function
+    // the latest value instead. The function must stay pure (React may call it twice; StrictMode
+    // does, to catch impure ones), so it builds a new Set and saving happens in the effect below.
+    setMarked((prev) => {
+      const next = new Set(prev)
+      if (next.has(n)) next.delete(n)
+      else next.add(n)
+      return next
+    })
   }
+
+  // Save the marks whenever they change (and once when the screen opens, which is harmless).
+  useEffect(() => saveMarks(gameId, marked), [gameId, marked])
 
   async function handleStart() {
     setBusy(true)
@@ -83,7 +88,6 @@ export function GameScreen({ gameId, player, onLeave }: GameScreenProps) {
 
   // Derived from the game and the event log on every render, never stored separately.
   const you = player.name
-  const called = new Set(game.calledNumbers)
   const disqualified = game.disqualified.includes(you)
   // Strikes: the latest rejected claim of ours since the screen opened, else what the server
   // said when we joined or rejoined.
@@ -116,7 +120,6 @@ export function GameScreen({ gameId, player, onLeave }: GameScreenProps) {
         <div>
           <Card
             card={player.card}
-            called={called}
             marked={marked}
             winning={winning}
             onToggle={game.status === 'IN_PROGRESS' ? toggleMark : undefined}

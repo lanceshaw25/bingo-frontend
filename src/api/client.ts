@@ -5,9 +5,17 @@ import type { ClaimResponse, Game, GameSummary, Player, Problem } from './types'
 
 // Vite replaces import.meta.env.VITE_* with values from the environment or a .env file when it
 // serves or builds the app. Only variables starting with VITE_ reach the browser code.
-export const BASE_URL: string = import.meta.env.VITE_BINGO_URL ?? 'http://localhost:8080'
+//
+// Unset: the dev setup, with the backend on localhost:8080. Set to empty (VITE_BINGO_URL=):
+// the server is wherever this page came from, as when deployed, where one address serves both
+// the page and the API (CloudFront sends /api and /ws on to the backend).
+const configuredUrl: string = import.meta.env.VITE_BINGO_URL ?? 'http://localhost:8080'
+export const BASE_URL = configuredUrl === '' ? window.location.origin : configuredUrl
 
-/** The STOMP-over-WebSocket endpoint on the same server: http://host:8080 becomes ws://host:8080/ws. */
+/**
+ * The STOMP-over-WebSocket endpoint on the same server: http://host:8080 becomes
+ * ws://host:8080/ws, and https://host becomes wss://host/ws (encrypted, like https).
+ */
 export const WS_URL = BASE_URL.replace(/^http/, 'ws') + '/ws'
 
 /**

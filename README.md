@@ -35,6 +35,17 @@ The WebSocket address is derived from it (`ws://.../ws`). The backend
 must allow the page's origin; see `bingo.web.allowed-origins` in
 bingo-backend.
 
+Set it to empty for a build that talks to whatever server the page came
+from, as when deployed, where one address serves the page, `/api` and
+`/ws`:
+
+``` bash
+VITE_BINGO_URL= npm run build
+```
+
+bingo-backend's `compose.prod.yaml` runs such a build locally behind
+nginx, the way it runs when deployed.
+
 ## Playing locally
 
 Each browser keeps its player ID for each game in `localStorage`, so

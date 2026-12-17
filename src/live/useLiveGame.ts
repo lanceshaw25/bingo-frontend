@@ -5,11 +5,6 @@ import { WS_URL, getGame, messageOf } from '../api/client'
 import type { Game } from '../api/types'
 import { initialSyncState, syncReducer } from './sync'
 
-// SUBSCRIBE gets no reply from the server: STOMP lets a client ask for one (a `receipt`
-// header), but Spring's simple broker does not answer it for SUBSCRIBE. So wait a moment for the
-// subscription to take effect before fetching the game view. If an event slips through anyway,
-// the next one shows a gap and the reducer asks for a fresh view.
-const SUBSCRIBE_SETTLE_MS = 300
 const RETRY_MS = 2000
 
 /**
@@ -29,7 +24,7 @@ export function useLiveGame(gameId: string) {
     // closes asynchronously), and those late calls must be ignored. StrictMode makes this
     // visible: in development it connects, cleans up, and connects again straight away.
     let active = true
-    let settleTimer: ReturnType<typeof setTimeout> | undefined
+    let receipts = 0 // numbers this connection's receipt IDs; each reconnect subscribes again
 
     const client = new Client({
       brokerURL: WS_URL,
@@ -42,10 +37,21 @@ export function useLiveGame(gameId: string) {
     client.onConnect = () => {
       if (!active) return
       dispatch({ type: 'connected' })
-      client.subscribe(`/topic/games/${gameId}`, (message) => {
-        if (active) dispatch({ type: 'event', event: JSON.parse(message.body) as GameEvent })
+      // The `receipt` header asks the server to answer with a RECEIPT frame once the subscription
+      // is in place. Only then is it safe to fetch the game view: any event after that reaches
+      // us, and the reducer holds events until the view arrives. watchForReceipt must be set up
+      // before subscribing, so the RECEIPT cannot come back before anyone is listening for it.
+      const receipt = `subscribed-${++receipts}`
+      client.watchForReceipt(receipt, () => {
+        if (active) dispatch({ type: 'requestSnapshot' })
       })
-      settleTimer = setTimeout(() => dispatch({ type: 'requestSnapshot' }), SUBSCRIBE_SETTLE_MS)
+      client.subscribe(
+        `/topic/games/${gameId}`,
+        (message) => {
+          if (active) dispatch({ type: 'event', event: JSON.parse(message.body) as GameEvent })
+        },
+        { receipt },
+      )
     }
     client.onWebSocketClose = () => {
       if (active) dispatch({ type: 'disconnected' })
@@ -57,7 +63,6 @@ export function useLiveGame(gameId: string) {
     client.activate() // opens the WebSocket, sends CONNECT, and keeps reconnecting
     return () => {
       active = false
-      clearTimeout(settleTimer)
       void client.deactivate() // sends DISCONNECT and closes the socket; stops reconnecting
     }
   }, [gameId])

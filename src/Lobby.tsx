@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ApiError, createGame, getPlayer, listGames, messageOf } from './api/client'
 import type { GameStatus, GameSummary, Player } from './api/types'
+import { lobbyOrder } from './lobbyOrder'
 import { forgetAllExcept, forgetPlayer, savedPlayerId } from './session'
 
 // Props are a component's inputs, like constructor parameters. The parent (App) passes these
@@ -97,7 +98,7 @@ export function Lobby({ onJoin, onRejoin }: LobbyProps) {
         <ul className="games">
           {/* To draw a list, map each item to an element. `key` tells React which element is
               which item, so on the next refresh it can update rows instead of rebuilding them. */}
-          {games.map((game) => {
+          {lobbyOrder(games, (id) => savedPlayerId(id) !== undefined).map((game) => {
             const playerId = savedPlayerId(game.id)
             return (
               <li key={game.id}>

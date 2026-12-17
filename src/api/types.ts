@@ -11,6 +11,8 @@ export interface GameSummary {
   status: GameStatus
   playerCount: number
   calledCount: number
+  /** ISO-8601 time, such as "2026-12-16T21:25:47.055Z". */
+  createdAt: string
 }
 
 /** The public game view: GET /api/games/{gameId}, and the body of create and start. */

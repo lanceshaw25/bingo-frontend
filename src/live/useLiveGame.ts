@@ -29,6 +29,16 @@ export function useLiveGame(gameId: string) {
     const client = new Client({
       brokerURL: WS_URL,
       reconnectDelay: RETRY_MS, // after a drop, reconnect every 2 s until it works
+      // Heartbeats (these are the defaults, written out to show them): each side sends a
+      // newline every 10 s on a quiet connection. If nothing at all arrives for twice that,
+      // stompjs decides the connection is dead. Without them a connection that died silently (a
+      // laptop asleep, a phone changing networks) would look live for minutes.
+      heartbeatIncoming: 10_000,
+      heartbeatOutgoing: 10_000,
+      // ...and then drops it at once. Closing a WebSocket politely is a handshake, which never
+      // finishes on a dead network, so onWebSocketClose would not fire and no reconnect would
+      // start until the network came back.
+      discardWebsocketOnCommFailure: true,
       // Logs each frame sent and received; open the browser console to see the protocol.
       debug: (message) => console.debug(`[STOMP] ${message}`),
     })

@@ -1,4 +1,4 @@
--import type { GameStatus, GameSummary } from './api/types'
+import type { GameStatus, GameSummary } from './api/types'
 
 // Games you can join come before games you can only look at.
 const STATUS_RANK: Record<GameStatus, number> = {
